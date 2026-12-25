@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <title>تصنيف الصور بالكاميرا</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101827; color: #eef4ff; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; }
+    main { width: min(100%, 560px); padding: 32px; border: 1px solid #34445c; border-radius: 20px; background: #192538; box-shadow: 0 24px 70px #0005; }
+    h1 { margin: 0 0 8px; font-size: clamp(1.6rem, 5vw, 2.2rem); }
+    p { color: #b7c5d9; line-height: 1.7; }
+    button { border: 0; border-radius: 10px; padding: 12px 24px; background: #7c5cff; color: white; font: inherit; font-weight: 700; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: wait; }
+    #status { min-height: 1.6em; color: #ffd479; }
+    #webcam-container { display: flex; justify-content: center; margin: 20px 0; }
+    canvas { max-width: 100%; border-radius: 12px; }
+    #label-container { display: grid; gap: 8px; }
+    .prediction { padding: 10px 12px; border-radius: 8px; background: #24344b; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>تصنيف الصور بالكاميرا</h1>
+    <p>اسمح باستخدام الكاميرا لعرض الفئات التي يتعرف عليها نموذج Teachable Machine.</p>
+    <button id="start" type="button">ابدأ</button>
+    <p id="status" role="status" aria-live="polite">اضغط «ابدأ» لتشغيل النموذج.</p>
+    <div id="webcam-container"></div>
+    <div id="label-container" aria-live="polite"></div>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@latest/dist/teachablemachine-image.min.js"></script>
+  <script>
+    const MODEL_URL = new URL('./my_model/', window.location.href).href;
+    const startButton = document.getElementById('start');
+    const status = document.getElementById('status');
+    const webcamContainer = document.getElementById('webcam-container');
+    const labelContainer = document.getElementById('label-container');
+    let model;
+    let webcam;
+    let running = false;
+
+    startButton.addEventListener('click', start);
+
+    async function start() {
+      if (running) return;
+      startButton.disabled = true;
+      status.textContent = 'جارٍ تحميل النموذج وطلب إذن الكاميرا…';
+      try {
+        if (!window.tmImage) throw new Error('تعذر تحميل مكتبة Teachable Machine. تحقق من اتصال الإنترنت.');
+        model = await tmImage.load(MODEL_URL + 'model.json', MODEL_URL + 'metadata.json');
+        webcam = new tmImage.Webcam(320, 320, true);
+        await webcam.setup();
+        await webcam.play();
+        webcamContainer.replaceChildren(webcam.canvas);
+        labelContainer.replaceChildren(...Array.from({ length: model.getTotalClasses() }, () => {
+          const item = document.createElement('div');
+          item.className = 'prediction';
+          return item;
+        }));
+        running = true;
+        startButton.textContent = 'الكاميرا تعمل';
+        status.textContent = 'وجّه الكاميرا نحو صورة لبدء التصنيف.';
+        requestAnimationFrame(loop);
+      } catch (error) {
+        console.error(error);
+        status.textContent = 'لم يبدأ النموذج. تأكد من رفع مجلد my_model وملفاته ومنح إذن الكاميرا، ثم أعد المحاولة.';
+        startButton.disabled = false;
+      }
+    }
+
+    async function loop() {
+      if (!running) return;
+      webcam.update();
+      try {
+        const predictions = await model.predict(webcam.canvas);
+        predictions.forEach((prediction, index) => {
+          const item = labelContainer.children[index];
+          if (item) item.textContent = `${prediction.className}: ${(prediction.probability * 100).toFixed(1)}%`;
+        });
+      } catch (error) {
+        console.error(error);
+        running = false;
+        status.textContent = 'حدث خطأ أثناء تحليل الصورة. أعد تحميل الصفحة للمحاولة مجددًا.';
+        return;
+      }
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
